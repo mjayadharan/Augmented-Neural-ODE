@@ -31,6 +31,8 @@ class PolynomialFeatures(nn.Module):
             for e in self.generate_exponents(dim - 1, degree - i):
                 exponents.append([i] + e)
         return exponents
+
+        # return [[1, 0], [3, 0], [0, 1]]
     
     def forward(self, x):
         # Ensure x has the right shape

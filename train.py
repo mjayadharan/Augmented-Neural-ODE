@@ -31,12 +31,8 @@ def train_pnode(model, y0s, t, true_ys, device='cpu', lr=1e-3, epochs=500):
         model.reset_nfe()
 
         # Integrate each trajectory
-        pred_ys = []
-        for b in range(B):
-            pred_y = odeint(model, y0s[b], t, rtol=1e-5, atol=1e-6)
-            pred_ys.append(pred_y)
-        
-        pred_ys = torch.stack(pred_ys, dim=0)
+        pred_ys = odeint(model, y0s, t, rtol=1e-5, atol=1e-6)  # [T, B, d]
+        pred_ys = pred_ys.permute(1, 0, 2)  # -> [B, T, d]
         loss = loss_fn(pred_ys, true_ys)
         
         loss.backward()
@@ -54,7 +50,7 @@ def train_pnode(model, y0s, t, true_ys, device='cpu', lr=1e-3, epochs=500):
             print(f'Epoch {epoch:4d}, Loss: {current_loss:.6f}, NFE: {model.get_nfe()}, LR: {current_lr:.2e}')
             
         # Early stopping
-        if current_loss < 1e-4:
+        if current_loss < 1e-5:
             print(f'Converged at epoch {epoch}')
             break
 

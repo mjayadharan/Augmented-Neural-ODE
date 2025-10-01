@@ -26,3 +26,17 @@ def gen_trajectory(t0, t1, steps=1000, y0=None, device='cpu', problem=lin_oscill
         y0 = torch.tensor([2., 0.], device=device)
     y = odeint(problem, y0, t)
     return t, y
+
+def bistable_pitchfork(t, y):
+    """
+    Bistable pitchfork (double-well) system:
+        dx/dt = x - x^3
+        dy/dt = -y
+    Fixed points: (-1, 0), (0, 0), (1, 0)
+      - (-1, 0) and (1, 0) are stable attractors
+      - (0, 0) is an unstable saddle along x
+    """
+    x, v = y[0], y[1]
+    dx = x - x**3
+    dv = -v
+    return torch.stack([dx, dv])
