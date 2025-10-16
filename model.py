@@ -21,18 +21,18 @@ class PolynomialFeatures(nn.Module):
         
     def generate_exponents(self, dim, degree):
         """Generate all exponent combinations for given dimension and degree"""
-        if dim == 0:
-            return []
-        if dim == 1:
-            return [[degree]]
+        # if dim == 0:
+        #     return []
+        # if dim == 1:
+        #     return [[degree]]
         
-        exponents = []
-        for i in range(degree + 1):
-            for e in self.generate_exponents(dim - 1, degree - i):
-                exponents.append([i] + e)
-        return exponents
+        # exponents = []
+        # for i in range(degree + 1):
+        #     for e in self.generate_exponents(dim - 1, degree - i):
+        #         exponents.append([i] + e)
+        # return exponents
 
-        # return [[1, 0], [3, 0], [0, 1]]
+        return [[1, 0], [0, 1]]
     
     def forward(self, x):
         # Ensure x has the right shape
@@ -72,7 +72,7 @@ class PolynomialODE(nn.Module):
         
         for h_dim in hidden_dims:
             layers.append(nn.Linear(prev_dim, h_dim))
-            layers.append(nn.Tanh())
+            layers.append(nn.GELU())
             prev_dim = h_dim
         
         layers.append(nn.Linear(prev_dim, self.output_dim))
