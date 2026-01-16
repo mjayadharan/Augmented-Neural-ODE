@@ -20,20 +20,29 @@ class PolynomialFeatures(nn.Module):
         self.register_buffer('exponents', torch.tensor(exponents, dtype=torch.float32))
         
     def generate_exponents(self, dim, degree):
-        """Generate all exponent combinations for given dimension and degree"""
-        # if dim == 0:
-        #     return []
-        # if dim == 1:
-        #     return [[degree]]
-        
-        # exponents = []
-        # for i in range(degree + 1):
-        #     for e in self.generate_exponents(dim - 1, degree - i):
-        #         exponents.append([i] + e)
-        # return exponents
+        # degree = 3
 
-        return [[1, 0], [0, 1]]
+        """Generate all exponent combinations for given dimension and degree"""
+        if dim == 0:
+            return [[]]
+        if dim == 1:
+            # RETURN ALL VALUES <= degree, not just [degree]
+            return [[i] for i in range(degree + 1)]
+
+        exponents = []
+        for i in range(degree + 1):
+            # recurse with SAME degree, not degree - i
+            for e in self.generate_exponents(dim - 1, degree - i):
+                exponents.append([i] + e)
+        return exponents
+
+        # return [[1, 0], [3, 0], [0, 1]]
     
+    def set_exponents(self, new_exps):
+        # keep as plain tensor; we always move to x.device in forward
+        self.exponents = new_exps
+
+        
     def forward(self, x):
         # Ensure x has the right shape
         if x.dim() == 1:
@@ -69,6 +78,7 @@ class PolynomialODE(nn.Module):
         # Neural network to learn coefficients for polynomial terms
         layers = []
         prev_dim = poly_dim
+        # prev_dim = 2
         
         for h_dim in hidden_dims:
             layers.append(nn.Linear(prev_dim, h_dim))
@@ -80,6 +90,50 @@ class PolynomialODE(nn.Module):
         
         # For tracking function evaluations
         self.nfe = 0
+
+    def set_exponents(self, new_exps):
+        """
+        Update the polynomial feature library AND resize the first Linear layer
+        so that its input dimension matches the new number of terms.
+        """
+        # update feature exponents
+        self.poly.set_exponents(new_exps)
+        poly_dim = new_exps.shape[0]
+
+        # grab existing layers
+        layers = list(self.net.children())
+        first_linear = layers[0]
+        assert isinstance(first_linear, nn.Linear)
+
+        # device of current parameters
+        device = first_linear.weight.device
+
+        # new first layer with correct in_features
+        new_first = nn.Linear(poly_dim, first_linear.out_features).to(device)
+
+        # optional: copy overlapping weights so we don't completely reset
+        with torch.no_grad():
+            old_in = first_linear.in_features
+            n_copy = min(old_in, poly_dim)
+            if n_copy > 0:
+                new_first.weight[:, :n_copy] = first_linear.weight[:, :n_copy]
+            if first_linear.bias is not None:
+                new_first.bias.copy_(first_linear.bias)
+
+        # replace layer 0 and rebuild Sequential
+        layers[0] = new_first
+        self.net = nn.Sequential(*layers)
+    
+    def feature_transform(self, x):
+        # Default: polynomial expansion
+        return self.poly(x)
+        
+        # # extract variables
+        # X = x[:, 0:1]   # shape [batch_size, 1]
+        # Y = x[:, 1:2]   # shape [batch_size, 1]
+
+        # # build your feature library
+        # return torch.cat([torch.sin(X), Y], dim=1)
         
     def forward(self, t, x):
         self.nfe += 1
@@ -90,11 +144,10 @@ class PolynomialODE(nn.Module):
             was_1d = True
         else:
             was_1d = False
-            
-        # Compute polynomial features
-        poly_features = self.poly(x)
-        # Learn coefficients for polynomial terms
-        result = self.net(poly_features)
+
+        # Learn coefficients for features
+        features = self.feature_transform(x)
+        result = self.net(features)
         
         # Return to original shape if needed
         if was_1d:
@@ -135,4 +188,20 @@ class PolynomialODE(nn.Module):
             equations.append(expand(eq))
         
         return equations
-    
+
+class LoggingWrapper(nn.Module):
+    def __init__(self, base):
+        super().__init__()
+        self.base = base
+        self.history = []  # (t, ||y||, ||f||)
+
+    def forward(self, t, y):
+        f = self.base(t, y)
+
+        with torch.no_grad():
+            norm_y = y.norm(dim=1).mean().item()
+            norm_f = f.norm(dim=1).mean().item()
+            self.history.append((float(t), norm_y, norm_f))
+
+        return f
+
